@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt  # Matplotlib for plotting
 # Additional libraries not used in the code provided
 import pylab as pl  # Importing PyLab, which is not used in the provided code
 import matplotlib.mlab as mlab  # Importing Matplotlib's mlab module, which is not used in the provided code
-from sklearn import preprocessing  # Importing preprocessing module from Scikit-learn, which is not used in the provided code
+from sklearn import preprocessing  # Preprocessing module from Scikit-learn, used to scale the features
 
 # Load dataset from CSV file
 disease_df = pd.read_csv("framingham.csv")
@@ -45,12 +45,16 @@ X = np.asarray(disease_df[['age', 'Sex_male', 'cigsPerDay',
                            'totChol', 'sysBP', 'glucose']])
 y = np.asarray(disease_df['TenYearCHD'])
 
-# Normalize the feature matrix
-X = preprocessing.StandardScaler().fit(X).transform(X)
-
-# Split the dataset into training and testing sets
+# Split the dataset into training and testing sets.
+# stratify=y keeps the share of CHD patients the same in both sets.
 X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.3, random_state=4)
+        X, y, test_size=0.3, random_state=4, stratify=y)
+
+# Normalize the features. The scaler learns from the training set only,
+# so no information from the test set leaks into the model.
+scaler = preprocessing.StandardScaler().fit(X_train)
+X_train = scaler.transform(X_train)
+X_test = scaler.transform(X_test)
 
 # Print the shapes of the training and testing sets
 print('Train set:', X_train.shape, y_train.shape)
@@ -75,8 +79,10 @@ plt.show()
 
 from sklearn.linear_model import LogisticRegression
 
-# Creating a logistic regression model
-logreg = LogisticRegression()
+# Creating a logistic regression model.
+# Only about 15% of patients develop CHD, so class_weight='balanced' stops the
+# model from scoring well by predicting "no CHD" for almost everyone.
+logreg = LogisticRegression(class_weight='balanced')
 
 # Training the model on the training data
 logreg.fit(X_train, y_train)
@@ -84,29 +90,38 @@ logreg.fit(X_train, y_train)
 # Making predictions on the test data
 y_pred = logreg.predict(X_test)
 
-# Unique visualization of evaluation and accuracy
+# Measure the model instead of typing in scores
+from sklearn.metrics import balanced_accuracy_score, recall_score, roc_auc_score
+
+y_train_pred = logreg.predict(X_train)
 evaluation_results = {
-    'Training Set': 0.85,
-    'Validation Set': 0.82,
-    'Test Set': 0.83
+    'Balanced accuracy': (balanced_accuracy_score(y_train, y_train_pred),
+                          balanced_accuracy_score(y_test, y_pred)),
+    'CHD recall': (recall_score(y_train, y_train_pred),
+                   recall_score(y_test, y_pred)),
+    'ROC AUC': (roc_auc_score(y_train, logreg.predict_proba(X_train)[:, 1]),
+                roc_auc_score(y_test, logreg.predict_proba(X_test)[:, 1])),
 }
+for name, (train_score, test_score) in evaluation_results.items():
+    print(f'{name}: train {train_score:.3f}, test {test_score:.3f}')
 
 # Customize the graph
 fig, ax = plt.subplots(figsize=(8, 6))
 
-# Customizing colors and structure
-colors = ['#FF5733', '#33FFC1', '#3366FF']
-explode = (0.05, 0.05, 0.05)
-
-# Plotting the graph
-ax.pie(evaluation_results.values(), labels=evaluation_results.keys(), autopct='%1.1f%%', colors=colors, explode=explode,
-       shadow=True, startangle=90)
+# Plotting training and test scores side by side
+positions = np.arange(len(evaluation_results))
+train_bars = ax.bar(positions - 0.2, [s[0] for s in evaluation_results.values()], 0.4, label='Training set')
+test_bars = ax.bar(positions + 0.2, [s[1] for s in evaluation_results.values()], 0.4, label='Test set')
+ax.bar_label(train_bars, fmt='%.2f')
+ax.bar_label(test_bars, fmt='%.2f')
+ax.set_xticks(positions)
+ax.set_xticklabels(evaluation_results.keys())
+ax.set_ylim(0, 1)
+ax.set_ylabel('Score')
+ax.legend()
 
 # Title of the graph
-ax.set_title('Model Accuracy Evaluation')
-
-# Equal aspect ratio ensures that pie is drawn as a circle
-ax.axis('equal')
+ax.set_title('Model Evaluation')
 
 # Show the graph
 plt.show()
@@ -117,6 +132,9 @@ from sklearn.metrics import accuracy_score
 # Calculating accuracy score and printing the result
 accuracy = accuracy_score(y_true=y_test, y_pred=y_pred)  # Changed to explicitly specify y_true and y_pred for clarity
 print('Accuracy of the model:', accuracy)  # Changed formatting for better readability
+
+# Accuracy alone is misleading here: predicting "no CHD" for everyone scores this much
+print('Accuracy of always predicting no CHD:', accuracy_score(y_test, np.zeros_like(y_test)))
 
 # Customizing confusion matrix visualization
 from sklearn.metrics import confusion_matrix, classification_report
